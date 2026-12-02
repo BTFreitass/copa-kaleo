@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { addDoc, deleteDoc, doc, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { getDownloadURL, ref as storageRef } from 'firebase/storage';
-import { Check, ClipboardCheck, Cog, Film, ImagePlus, MessagesSquare, Plus, Ticket, Trash2, Wrench, X } from 'lucide-react';
-import { extractInstagramCode, extractYouTubeId, type SiteSettings, type Sponsor } from '@copa/shared';
+import { Check, ClipboardCheck, Cog, Download, Film, ImagePlus, MessagesSquare, Plus, Ticket, Trash2, Wrench, X } from 'lucide-react';
+import { extractInstagramCode, extractYouTubeId, type PaymentStatus, type SiteSettings, type Sponsor } from '@copa/shared';
 import { useTournament } from '@/features/tournament/TournamentProvider';
 import { cols, queries, refs } from '@/shared/lib/collections';
 import { useCollection } from '@/shared/lib/data';
@@ -99,6 +99,9 @@ export function MediaAdmin() {
 export function RegistrationsAdmin() {
   const { tournamentId } = useTournament();
   const regs = useCollection(tournamentId ? queries.registrations(tournamentId) : null);
+  const [typeFilter, setTypeFilter] = useState<'all' | 'team' | 'athlete'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<'all' | PaymentStatus>('all');
   const toast = useToast();
 
   const openFile = async (path?: string) => {
@@ -128,16 +131,86 @@ export function RegistrationsAdmin() {
     }
   };
 
+  const setPayment = (id: string, paymentStatus: PaymentStatus) =>
+    updateDoc(doc(cols.registrations(), id), { paymentStatus }).catch((e) => toast(errorMessage(e), 'error'));
+
+  const filtered = regs.data.filter((r) => {
+    if (typeFilter !== 'all' && r.type !== typeFilter) return false;
+    if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    const pay = r.paymentStatus ?? 'pending';
+    if (paymentFilter !== 'all' && pay !== paymentFilter) return false;
+    return true;
+  });
+
+  const exportCsv = () => {
+    const escape = (v: string) => `"${v.replace(/"/g, '""')}"`;
+    const header = ['Tipo', 'Nome', 'Time', 'Posição', 'Nascimento', 'WhatsApp', 'Status', 'Pagamento'];
+    const rows = filtered.map((r) => [
+      r.type === 'team' ? 'Time' : 'Atleta',
+      r.name,
+      r.teamName ?? '',
+      r.position ?? '',
+      r.birthDate,
+      r.phone,
+      r.status,
+      r.paymentStatus ?? 'pending',
+    ]);
+    const csv = '\uFEFF' + [header, ...rows].map((line) => line.map(escape).join(';')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `inscricoes-${tournamentId || 'copa'}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div>
-      <PageHeader title="Inscrições" icon={<ClipboardCheck />} />
-      {regs.data.length === 0 && <EmptyState title="Nenhuma inscrição" />}
+    <div className="flex flex-col gap-4">
+      <PageHeader
+        title="Inscrições"
+        icon={<ClipboardCheck />}
+        actions={
+          <Button size="sm" variant="secondary" icon={<Download className="size-4" />} disabled={filtered.length === 0} onClick={exportCsv}>
+            Exportar CSV ({filtered.length})
+          </Button>
+        }
+      />
+      <div className="grid gap-2 sm:grid-cols-3">
+        <Select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as 'all' | 'team' | 'athlete')}>
+          <option value="all">Todos os tipos</option>
+          <option value="team">Times</option>
+          <option value="athlete">Atletas</option>
+        </Select>
+        <Select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'pending' | 'approved' | 'rejected')}>
+          <option value="all">Todos os status</option>
+          <option value="pending">Em análise</option>
+          <option value="approved">Aprovadas</option>
+          <option value="rejected">Recusadas</option>
+        </Select>
+        <Select value={paymentFilter} onChange={(e) => setPaymentFilter(e.target.value as 'all' | PaymentStatus)}>
+          <option value="all">Todos os pagamentos</option>
+          <option value="pending">Pagamento pendente</option>
+          <option value="paid">Pago</option>
+          <option value="exempt">Isento</option>
+        </Select>
+      </div>
+      {filtered.length === 0 && <EmptyState title="Nenhuma inscrição" />}
       <div className="flex flex-col gap-2">
-        {regs.data.map((r) => (
+        {filtered.map((r) => (
           <Card key={r.id} className="flex flex-wrap items-center gap-3 p-3 text-sm">
             <Badge tone={r.type === 'team' ? 'purple' : 'blue'}>{r.type === 'team' ? 'Time' : 'Atleta'}</Badge>
             <span className="flex-1 font-semibold">{r.type === 'team' ? r.teamName : `${r.name} → ${r.teamName ?? '?'}`}</span>
             <span className="text-gray-400">{r.phone} · {r.birthDate}</span>
+            <Select
+              value={r.paymentStatus ?? 'pending'}
+              onChange={(e) => setPayment(r.id, e.target.value as PaymentStatus)}
+              className="w-32 py-1 text-xs"
+            >
+              <option value="pending">Pgto: Pendente</option>
+              <option value="paid">Pgto: Pago</option>
+              <option value="exempt">Pgto: Isento</option>
+            </Select>
             {r.photoPath && <Button size="sm" variant="ghost" onClick={() => openFile(r.photoPath)}>Foto</Button>}
             {r.documentPath && <Button size="sm" variant="ghost" onClick={() => openFile(r.documentPath)}>Documento</Button>}
             {r.status === 'pending' ? (

@@ -16,7 +16,7 @@ import {
   type Tournament,
 } from '@copa/shared';
 import type { WriteBatch } from 'firebase-admin/firestore';
-import { FieldValue, commitInChunks, db, getTournament, listOf, notifyTopic, recordActivity } from './core';
+import { FieldValue, commitInChunks, db, getTournament, listOf, notifyTopic, recordActivity, withId } from './core';
 
 export async function scoreMatch(match: Match) {
   const tournament = await getTournament(match.tournamentId);
@@ -139,6 +139,70 @@ export async function computeCrowdStats(match: Match) {
       total,
     },
   });
+}
+
+export async function recomputePlayerStatsForPlayers(tournamentId: string, playerIds: string[]) {
+  const uniqueIds = [...new Set(playerIds.filter(Boolean))];
+  if (uniqueIds.length === 0) return;
+  const targetSet = new Set(uniqueIds);
+  const [{ matches, teams }, playerSnaps] = await Promise.all([
+    loadTournamentState(tournamentId),
+    Promise.all(uniqueIds.map((id) => db.doc(`players/${id}`).get())),
+  ]);
+  const players = playerSnaps.filter((s) => s.exists).map((s) => withId<Player>(s));
+  if (players.length === 0) return;
+  const teamName = new Map(teams.map((t) => [t.id, t.name]));
+  const stats = new Map(
+    players.map((p) => [p.id, { goals: 0, assists: 0, yellow: 0, red: 0, mvpCount: 0, name: p.name, teamId: p.teamId }]),
+  );
+  const hatTricks = new Set<string>();
+  const played = matches.filter((m) => m.status !== 'scheduled');
+  const eventLists = await Promise.all(
+    played.map((m) => db.collection(`matches/${m.id}/events`).get().then((s) => activeEvents(listOf<MatchEvent>(s)))),
+  );
+  played.forEach((match, i) => {
+    const goalsInMatch = new Map<string, number>();
+    for (const e of eventLists[i] ?? []) {
+      if (e.playerId && targetSet.has(e.playerId)) {
+        const s = stats.get(e.playerId);
+        if (s && (e.type === 'goal' || e.type === 'penalty_goal')) {
+          s.goals += 1;
+          goalsInMatch.set(e.playerId, (goalsInMatch.get(e.playerId) ?? 0) + 1);
+        }
+        if (s && e.type === 'yellow') s.yellow += 1;
+        if (s && e.type === 'red') s.red += 1;
+      }
+      if (e.assistPlayerId && targetSet.has(e.assistPlayerId) && (e.type === 'goal' || e.type === 'penalty_goal')) {
+        const assist = stats.get(e.assistPlayerId);
+        if (assist) assist.assists += 1;
+      }
+    }
+    goalsInMatch.forEach((count, playerId) => count >= 3 && hatTricks.add(playerId));
+    if (match.mvp && targetSet.has(match.mvp.playerId) && match.status === 'finished') {
+      const mvp = stats.get(match.mvp.playerId);
+      if (mvp) {
+        mvp.mvpCount += 1;
+        hatTricks.add(match.mvp.playerId);
+      }
+    }
+  });
+  await commitInChunks(
+    [...stats.entries()].map(([playerId, s]) => (b: WriteBatch) =>
+      b.set(db.doc(`playerStats/${tournamentId}_${playerId}`), {
+        tournamentId,
+        playerId,
+        name: s.name,
+        teamId: s.teamId,
+        teamName: teamName.get(s.teamId) ?? '',
+        goals: s.goals,
+        assists: s.assists,
+        yellow: s.yellow,
+        red: s.red,
+        mvpCount: s.mvpCount,
+      }),
+    ),
+  );
+  await ensureShinyStickers(tournamentId, [...hatTricks], players);
 }
 
 export async function recomputePlayerStats(tournamentId: string) {

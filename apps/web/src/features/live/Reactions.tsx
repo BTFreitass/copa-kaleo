@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { increment, limitToLast, onChildAdded, onValue, push, query, ref, update } from 'firebase/database';
+import { useEffect, useRef, useState } from 'react';
+import { increment, limitToLast, onChildAdded, onValue, push, query, ref, set, update } from 'firebase/database';
 import type { Match } from '@copa/shared';
 import { rtdb } from '@/shared/lib/firebase';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -19,6 +19,7 @@ export function Reactions({ match }: { match: Match }) {
   const [floating, setFloating] = useState<Floating[]>([]);
   const [counters, setCounters] = useState<Record<string, Record<string, number>>>({});
   const [side, setSide] = useState<'home' | 'away'>('home');
+  const lastSentRef = useRef(0);
   const teamId = (side === 'home' ? match.homeTeamId : match.awayTeamId) ?? 'neutral';
 
   useEffect(() => {
@@ -40,10 +41,18 @@ export function Reactions({ match }: { match: Match }) {
 
   const send = async (emoji: string) => {
     if (!user) return openLogin();
-    await Promise.all([
-      push(ref(rtdb, `reactions/${match.id}/stream`), { e: emoji, t: teamId, u: user.uid, ts: Date.now() }),
-      update(ref(rtdb, `reactions/${match.id}/counters/${teamId}`), { [emojiKey(emoji)]: increment(1) }),
-    ]);
+    const now = Date.now();
+    if (now - lastSentRef.current < 800) return;
+    lastSentRef.current = now;
+    try {
+      await set(ref(rtdb, `reactions/${match.id}/lastSent/${user.uid}`), now);
+      await Promise.all([
+        push(ref(rtdb, `reactions/${match.id}/stream`), { e: emoji, t: teamId, u: user.uid, ts: now }),
+        update(ref(rtdb, `reactions/${match.id}/counters/${teamId}`), { [emojiKey(emoji)]: increment(1) }),
+      ]);
+    } catch {
+      return;
+    }
   };
 
   const total = (id: string | null) => Object.values(counters[id ?? ''] ?? {}).reduce((a, b) => a + b, 0);

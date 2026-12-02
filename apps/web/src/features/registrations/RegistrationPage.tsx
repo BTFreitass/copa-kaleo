@@ -35,6 +35,9 @@ export function RegistrationPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!terms) return toast('Aceite o termo de responsabilidade.', 'info');
+    const maxBytes = 8 * 1024 * 1024;
+    if (photo && photo.size > maxBytes) return toast('A foto precisa ter no máximo 8 MB.', 'error');
+    if (documentFile && documentFile.size > maxBytes) return toast('O documento precisa ter no máximo 8 MB.', 'error');
     setBusy(true);
     try {
       const [photoPath, documentPath] = await Promise.all([upload(photo, 'foto'), upload(documentFile, 'documento')]);
@@ -53,10 +56,13 @@ export function RegistrationPage() {
         documentPath,
         termsAcceptedAt: Date.now(),
         status: 'pending',
+        paymentStatus: 'pending',
         createdAt: Date.now(),
       });
       toast('Inscrição enviada! A organização vai analisar.');
       setForm({ name: '', birthDate: '', phone: '', teamId: '', teamName: '', position: 'MID' });
+      setPhoto(null);
+      setDocumentFile(null);
       setTerms(false);
     } catch (error) {
       toast(errorMessage(error), 'error');

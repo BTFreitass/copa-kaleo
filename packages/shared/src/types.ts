@@ -43,6 +43,11 @@ export interface MedalRules {
   legendaryTopPct: number;
 }
 
+export interface DisciplineRules {
+  yellowsForSuspension: number;
+  resetYellowsAtKnockout: boolean;
+}
+
 export interface TournamentFormat {
   teamCount: number;
   groupCount: number;
@@ -71,6 +76,7 @@ export interface Tournament {
   medalRules: MedalRules;
   medalArt: Partial<Record<MedalTier, string>>;
   jokerLimits: { group: number; knockout: number };
+  disciplineRules?: DisciplineRules;
   participantCount: number;
   championTeamId?: string;
   revelationTeamId?: string;
@@ -116,6 +122,16 @@ export interface CrowdStats {
   total: number;
 }
 
+export interface MatchFouls {
+  p1: Score;
+  p2: Score;
+}
+
+export interface MatchTimeouts {
+  p1: { home: boolean; away: boolean };
+  p2: { home: boolean; away: boolean };
+}
+
 export interface Match {
   id: string;
   tournamentId: string;
@@ -136,6 +152,8 @@ export interface Match {
   clockRunning?: boolean;
   halftimeStartedAt?: Millis | null;
   score: Score;
+  fouls?: MatchFouls;
+  timeouts?: MatchTimeouts;
   penalties: Score | null;
   finishedAt: Millis | null;
   assignedMesarioUid?: string;
@@ -271,7 +289,7 @@ export interface Post {
   matchId?: string;
   authorId: string;
   authorName: string;
-  source: 'human' | 'ai_draft';
+  source: 'human' | 'ai_draft' | 'template';
   status: 'draft' | 'published';
   publishedAt: Millis | null;
   updatedAt: Millis;
@@ -460,6 +478,8 @@ export interface SiteSettings {
 
 export type SitePalette = 'quadra' | 'classico';
 
+export type PaymentStatus = 'pending' | 'paid' | 'exempt';
+
 export interface Registration {
   id: string;
   tournamentId: string;
@@ -475,6 +495,47 @@ export interface Registration {
   documentPath?: string;
   termsAcceptedAt: Millis;
   status: 'pending' | 'approved' | 'rejected';
+  paymentStatus?: PaymentStatus;
+  paymentNote?: string;
   reviewNote?: string;
   createdAt: Millis;
+}
+
+export interface TradeMatchCandidate {
+  uid: string;
+  displayName: string;
+  photoURL: string | null;
+  theyHaveIWant: string[];
+  iHaveTheyWant: string[];
+  matchCount: number;
+}
+
+export interface SponsorReportCoupon {
+  id: string;
+  sponsorName: string;
+  title: string;
+  totalCodes: number;
+  redeemedCount: number;
+  conversionPct: number;
+}
+
+export interface SponsorReportMatchAttendance {
+  matchId: string;
+  code: string;
+  label: string;
+  checkins: number;
+}
+
+export interface SponsorReport {
+  tournamentId: string;
+  tournamentName: string;
+  generatedAt: Millis;
+  totalFans: number;
+  totalCheckins: number;
+  totalPredictions: number;
+  totalWallMessages: number;
+  totalCouponsAvailable: number;
+  totalCouponsRedeemed: number;
+  coupons: SponsorReportCoupon[];
+  attendanceByMatch: SponsorReportMatchAttendance[];
 }

@@ -1,8 +1,15 @@
-import type { ActivityType, MedalRules, MedalTier, PostCategory, ScoringRules, LongTermScoring, Stage, Position } from './types';
+import type { ActivityType, DisciplineRules, MedalRules, MedalTier, PostCategory, ScoringRules, LongTermScoring, Stage, Position } from './types';
 
 export const FUNCTIONS_REGION = 'southamerica-east1';
 
 export const FUTSAL_TIMING = { halfDurationMin: 20, halftimeMin: 10, halftimePresets: [10, 15] } as const;
+
+export const FUTSAL_FOUL_LIMIT = 5;
+
+export const DEFAULT_DISCIPLINE_RULES: DisciplineRules = {
+  yellowsForSuspension: 2,
+  resetYellowsAtKnockout: false,
+};
 
 export const DEFAULT_SCORING: ScoringRules = {
   exactScore: 10,

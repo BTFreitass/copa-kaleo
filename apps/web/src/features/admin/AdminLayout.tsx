@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation } from 'react-router';
-import { ClipboardCheck, Cog, Film, Gauge, MessagesSquare, Newspaper, Palette, Shield, Ticket, Trophy, Users, Wrench, CalendarRange } from 'lucide-react';
+import { BarChart3, ClipboardCheck, Cog, Film, Gauge, MessagesSquare, Newspaper, Palette, Shield, Ticket, Trophy, Users, Wrench, CalendarRange } from 'lucide-react';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useTournament } from '@/features/tournament/TournamentProvider';
 import { CreateEdition } from './CreateEdition';
@@ -18,6 +18,7 @@ const LINKS = [
   { to: '/admin/inscricoes', label: 'Inscrições', icon: ClipboardCheck, admin: true },
   { to: '/admin/mural', label: 'Mural', icon: MessagesSquare, admin: true },
   { to: '/admin/cupons', label: 'Cupons', icon: Ticket, admin: true },
+  { to: '/admin/relatorio', label: 'Relatório', icon: BarChart3, admin: true },
   { to: '/admin/config', label: 'Transmissão e patrocínio', icon: Cog, admin: true },
   { to: '/admin/personalizacao', label: 'Personalização', icon: Palette, admin: true },
   { to: '/admin/usuarios', label: 'Usuários e papéis', icon: Wrench, admin: true },

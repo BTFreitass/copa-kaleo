@@ -15,8 +15,10 @@ import {
   type MedalTier,
   type Player,
   type PlayerStats,
+  type SponsorReport,
   type Sticker,
   type Trade,
+  type TradeMatchCandidate,
   type UserEdition,
 } from './types';
 import {
@@ -151,35 +153,154 @@ async function checkCollectionAchievements(uid: string, tournamentId: string, st
   if (have === base.length) await grantSpecialAchievement(uid, tournamentId, 'album_completo');
 }
 
+function countIds(ids: string[]) {
+  const counts = new Map<string, number>();
+  for (const id of ids) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
+}
+
 export const acceptTrade = onCall(async (request) => {
   const { uid } = requireAuth(request);
   const tradeId = str(request.data?.tradeId, 'tradeId');
   const tradeRef = db.doc(`trades/${tradeId}`);
-  await db.runTransaction(async (tx) => {
+  const settled = await db.runTransaction(async (tx) => {
     const trade = withId<Trade>(await tx.get(tradeRef));
     if (trade.toUid !== uid) throw new HttpsError('permission-denied', 'Essa troca não é para você.');
     if (trade.status !== 'open') throw new HttpsError('failed-precondition', 'Troca já encerrada.');
-    const giverRefs = trade.offer.map((id) => db.doc(`users/${trade.fromUid}/collection/${id}`));
-    const takerRefs = trade.request.map((id) => db.doc(`users/${trade.toUid}/collection/${id}`));
-    const receiveFrom = trade.request.map((id) => db.doc(`users/${trade.fromUid}/collection/${id}`));
-    const receiveTo = trade.offer.map((id) => db.doc(`users/${trade.toUid}/collection/${id}`));
-    const all = [...giverRefs, ...takerRefs, ...receiveFrom, ...receiveTo];
-    const snaps = await Promise.all(all.map((r) => tx.get(r)));
+    const offerCounts = countIds(trade.offer);
+    const requestCounts = countIds(trade.request);
+    const deltas = new Map<string, { uid: string; stickerId: string; delta: number }>();
+    const addDelta = (ownerUid: string, stickerId: string, delta: number) => {
+      const path = `users/${ownerUid}/collection/${stickerId}`;
+      const existing = deltas.get(path);
+      if (existing) existing.delta += delta;
+      else deltas.set(path, { uid: ownerUid, stickerId, delta });
+    };
+    offerCounts.forEach((n, id) => {
+      addDelta(trade.fromUid, id, -n);
+      addDelta(trade.toUid, id, n);
+    });
+    requestCounts.forEach((n, id) => {
+      addDelta(trade.toUid, id, -n);
+      addDelta(trade.fromUid, id, n);
+    });
+    const refs = [...deltas.keys()].map((path) => db.doc(path));
+    const snaps = await Promise.all(refs.map((r) => tx.get(r)));
     const byPath = new Map(snaps.map((s) => [s.ref.path, s]));
-    for (const ref of [...giverRefs, ...takerRefs]) {
-      if (((byPath.get(ref.path)?.get('quantity') as number | undefined) ?? 0) < 1) {
+    for (const [path, entry] of deltas.entries()) {
+      const current = (byPath.get(path)?.get('quantity') as number | undefined) ?? 0;
+      if (current + entry.delta < 0) {
         throw new HttpsError('failed-precondition', 'Alguém não tem mais a figurinha da troca.');
       }
     }
-    for (const ref of [...giverRefs, ...takerRefs]) tx.update(ref, { quantity: FieldValue.increment(-1) });
-    for (const ref of [...receiveFrom, ...receiveTo]) {
-      const snap = byPath.get(ref.path);
-      if (snap?.exists) tx.update(ref, { quantity: FieldValue.increment(1) });
-      else tx.set(ref, { tournamentId: trade.tournamentId, quantity: 1, firstObtainedAt: Date.now() });
+    for (const [path, entry] of deltas.entries()) {
+      if (entry.delta === 0) continue;
+      const ref = db.doc(path);
+      const snap = byPath.get(path);
+      if (snap?.exists) tx.update(ref, { quantity: FieldValue.increment(entry.delta) });
+      else tx.set(ref, { tournamentId: trade.tournamentId, quantity: entry.delta, firstObtainedAt: Date.now() });
     }
     tx.update(tradeRef, { status: 'accepted' });
+    return trade;
   });
+  const stickers = listOf<Sticker>(await db.collection('stickers').where('tournamentId', '==', settled.tournamentId).get());
+  await Promise.all([
+    checkCollectionAchievements(settled.fromUid, settled.tournamentId, stickers),
+    checkCollectionAchievements(settled.toUid, settled.tournamentId, stickers),
+  ]);
   return { ok: true };
+});
+
+export const findTradeMatches = onCall(async (request) => {
+  const { uid } = requireAuth(request);
+  const tournamentId = str(request.data?.tournamentId, 'tournamentId');
+  const [stickersSnap, allCollectionsSnap] = await Promise.all([
+    db.collection('stickers').where('tournamentId', '==', tournamentId).get(),
+    db.collectionGroup('collection').where('tournamentId', '==', tournamentId).get(),
+  ]);
+  const stickerIds = stickersSnap.docs.map((d) => d.id);
+  const byUser = new Map<string, Map<string, number>>();
+  for (const doc of allCollectionsSnap.docs) {
+    const ownerUid = doc.ref.parent.parent?.id;
+    if (!ownerUid) continue;
+    const qty = (doc.get('quantity') as number | undefined) ?? 0;
+    if (qty <= 0) continue;
+    let map = byUser.get(ownerUid);
+    if (!map) {
+      map = new Map<string, number>();
+      byUser.set(ownerUid, map);
+    }
+    map.set(doc.id, qty);
+  }
+  const mine = byUser.get(uid) ?? new Map<string, number>();
+  const myDuplicates = stickerIds.filter((id) => (mine.get(id) ?? 0) > 1);
+  const myMissing = stickerIds.filter((id) => (mine.get(id) ?? 0) === 0);
+  if (myDuplicates.length === 0 || myMissing.length === 0) return { matches: [] as TradeMatchCandidate[] };
+
+  const raw: { uid: string; theyHaveIWant: string[]; iHaveTheyWant: string[]; matchCount: number }[] = [];
+  for (const [otherUid, otherMap] of byUser.entries()) {
+    if (otherUid === uid) continue;
+    const theyHaveIWant = myMissing.filter((id) => (otherMap.get(id) ?? 0) > 1);
+    const iHaveTheyWant = myDuplicates.filter((id) => (otherMap.get(id) ?? 0) === 0);
+    const matchCount = Math.min(theyHaveIWant.length, iHaveTheyWant.length);
+    if (matchCount > 0) raw.push({ uid: otherUid, theyHaveIWant, iHaveTheyWant, matchCount });
+  }
+  raw.sort((a, b) => b.matchCount - a.matchCount || b.theyHaveIWant.length + b.iHaveTheyWant.length - (a.theyHaveIWant.length + a.iHaveTheyWant.length));
+  const top = raw.slice(0, 15);
+  const profiles = await Promise.all(top.map((c) => db.doc(`users/${c.uid}`).get()));
+  const matches: TradeMatchCandidate[] = top.map((c, i) => ({
+    ...c,
+    displayName: (profiles[i]?.get('displayName') as string | undefined) ?? 'Torcedor',
+    photoURL: (profiles[i]?.get('photoURL') as string | null | undefined) ?? null,
+  }));
+  return { matches };
+});
+
+export const getSponsorReport = onCall(async (request) => {
+  requireAdmin(request);
+  const tournamentId = str(request.data?.tournamentId, 'tournamentId');
+  const [tournament, state, couponsSnap, checkinsSnap, fansCount, predsCount, wallCount] = await Promise.all([
+    getTournament(tournamentId),
+    loadTournamentState(tournamentId),
+    db.collection('coupons').where('tournamentId', '==', tournamentId).get(),
+    db.collection('checkins').where('tournamentId', '==', tournamentId).get(),
+    db.collectionGroup('editions').where('tournamentId', '==', tournamentId).count().get(),
+    db.collection('predictions').where('tournamentId', '==', tournamentId).count().get(),
+    db.collection('wallMessages').where('tournamentId', '==', tournamentId).where('status', '==', 'approved').count().get(),
+  ]);
+  const checkinsByMatch = new Map<string, number>();
+  for (const doc of checkinsSnap.docs) {
+    const matchId = doc.get('matchId') as string | undefined;
+    if (matchId) checkinsByMatch.set(matchId, (checkinsByMatch.get(matchId) ?? 0) + 1);
+  }
+  const coupons = listOf<Coupon>(couponsSnap).map((c) => ({
+    id: c.id,
+    sponsorName: c.sponsorName,
+    title: c.title,
+    totalCodes: c.totalCodes,
+    redeemedCount: c.redeemedCount,
+    conversionPct: c.totalCodes > 0 ? Math.round((c.redeemedCount / c.totalCodes) * 100) : 0,
+  }));
+  const attendanceByMatch = state.matches.map((m) => ({
+    matchId: m.id,
+    code: m.code,
+    label: `${m.home?.shortName ?? 'TBD'} x ${m.away?.shortName ?? 'TBD'}`,
+    checkins: checkinsByMatch.get(m.id) ?? 0,
+  }));
+  const report: SponsorReport = {
+    tournamentId,
+    tournamentName: tournament.name,
+    generatedAt: Date.now(),
+    totalFans: fansCount.data().count,
+    totalCheckins: checkinsSnap.size,
+    totalPredictions: predsCount.data().count,
+    totalWallMessages: wallCount.data().count,
+    totalCouponsAvailable: coupons.reduce((sum, c) => sum + c.totalCodes, 0),
+    totalCouponsRedeemed: coupons.reduce((sum, c) => sum + c.redeemedCount, 0),
+    coupons,
+    attendanceByMatch,
+  };
+  return report;
 });
 
 export const redeemCoupon = onCall(async (request) => {

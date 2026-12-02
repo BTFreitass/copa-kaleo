@@ -31,6 +31,8 @@
   ],
   "fieldOverrides": [
     { "collectionGroup": "editions", "fieldPath": "tournamentId", "indexes": [
+      { "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] },
+    { "collectionGroup": "collection", "fieldPath": "tournamentId", "indexes": [
       { "order": "ASCENDING", "queryScope": "COLLECTION" }, { "order": "ASCENDING", "queryScope": "COLLECTION_GROUP" } ] }
   ]
 }

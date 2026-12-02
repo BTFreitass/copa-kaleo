@@ -25,6 +25,7 @@ import {
   computeCrowdStats,
   notifyPredictionsOpen,
   recomputePlayerStats,
+  recomputePlayerStatsForPlayers,
   recomputeRanks,
   scoreChanged,
   scoreMatch,
@@ -68,10 +69,15 @@ export const onMatchUpdated = onDocumentUpdated('matches/{matchId}', async (even
 });
 
 export const onMatchEventWritten = onDocumentWritten('matches/{matchId}/events/{eventId}', async (event) => {
-  const data = (event.data?.after.data() ?? event.data?.before.data()) as MatchEvent | undefined;
+  const beforeData = event.data?.before.data() as MatchEvent | undefined;
+  const afterData = event.data?.after.data() as MatchEvent | undefined;
+  const data = afterData ?? beforeData;
   const match = await db.doc(`matches/${event.params.matchId}`).get();
   if (!data || !match.exists) return;
-  await recomputePlayerStats(match.get('tournamentId') as string);
+  const affected = [beforeData?.playerId, beforeData?.assistPlayerId, afterData?.playerId, afterData?.assistPlayerId].filter(
+    (id): id is string => Boolean(id),
+  );
+  if (affected.length > 0) await recomputePlayerStatsForPlayers(match.get('tournamentId') as string, affected);
   if (event.data?.before.exists || data.voided) return;
   if ((data.type === 'goal' || data.type === 'penalty_goal') && data.teamId) {
     await notifyTopic(`team_${data.teamId}`, `GOOOL! ${data.playerName ?? ''}`, `${data.minute}' — acompanhe ao vivo`, '/ao-vivo');

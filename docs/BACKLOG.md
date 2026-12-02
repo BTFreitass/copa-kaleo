@@ -182,6 +182,11 @@ Cada usuário que participou de uma edição recebe **uma medalha daquela Copa**
 | F24 | **Time do coração**: site personalizado com as cores do time | 🟢 | S8 | 🟦 |
 
 | F25 | **Montador de Torneio** | 🟡 | S6 | 🟦 |
+| F26 | **Futsal: faltas acumuladas e pedido de tempo** | 🟢 | S11 | 🟦 |
+| F27 | **Overlay transparente para OBS (`/overlay`)** | 🟢 | S11 | 🟦 |
+| F28 | **Match de trocas inteligente no álbum** | 🟡 | S11 | 🟦 |
+| F29 | **Suspensões automáticas por cartões + Súmula PDF** | 🟡 | S11 | 🟦 |
+| F30 | **Relatório Pós-Copa para patrocinadores + CSV/pagamento** | 🟡 | S11 | 🟦 |
 
 - **F25**: o admin informa o nº de times, de grupos, quantos avançam, se tem disputa de 3º lugar, a duração da partida, o intervalo entre jogos e o horário de início. O sistema gera grupos, partidas, chaveamento (`feedsFrom`) e o horário de cada jogo, mostrando o horário previsto de término do dia. Tudo continua editável à mão depois.
 - **F23**: "seu palpite fecha em 30 min", "GOL do seu time", "votação do craque aberta", "sua medalha chegou".
@@ -238,6 +243,7 @@ Sprints de 2 semanas a partir de 16/11/2026. As datas são aproximadas e serão 
 
 | Data | Decisão |
 |---|---|
+| 2026-12-02 | F26–F30: controle de faltas acumuladas (5 + tiro livre direto na 6ª) e pedido de tempo por período no mesário/telão; rota `/overlay` pública (somente leitura) para OBS; regra disciplinar padrão de 2 amarelos (configurável por edição); permissão de mesário mantida global para a edição (1 quadra). |
 | 2026-11-13 | F17: jogo encerrado fica travado. Lançar gol/cartão, desfazer lance ou reabrir exige justificativa de 10 a 300 caracteres, gravada com quem fez e quando, e validada também nas regras do Firestore. O bolão recalcula sozinho se o placar mudar (trigger já existente). |
 | 2026-11-12 | F25: cada edição tem o ID do ano (`tournaments/2027`) e é criada pelo painel quando não existe nenhuma ativa. A edição ativa fica em `settings/site.activeTournamentId`; sem ela, o painel só libera Usuários e Transmissão/patrocínio |
 | 2026-11-12 | Tempo de jogo padrão: futsal oficial, 2 × 20 min com intervalo de 10 min (15 como alternativa rápida), editável por edição em Painel → Torneio. O cronograma reserva 2 × tempo + intervalo + tempo entre jogos. Como no futsal o cronômetro para, use o "entre jogos" como folga para o tempo real maior |

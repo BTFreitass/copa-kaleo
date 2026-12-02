@@ -1,3 +1,4 @@
+import type { SponsorReport, TradeMatchCandidate } from '@copa/shared';
 import { callable } from './firebase';
 
 export const api = {
@@ -17,6 +18,8 @@ export const api = {
   >('finishTournament'),
   generateMatchDraft: callable<{ matchId: string }, { postId: string; usedAi: boolean }>('generateMatchDraft'),
   shiftSchedule: callable<{ tournamentId: string; minutes: number }, { shifted: number }>('shiftSchedule'),
+  findTradeMatches: callable<{ tournamentId: string }, { matches: TradeMatchCandidate[] }>('findTradeMatches'),
+  getSponsorReport: callable<{ tournamentId: string }, SponsorReport>('getSponsorReport'),
 };
 
 export function errorMessage(error: unknown) {
