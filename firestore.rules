@@ -13,6 +13,22 @@ service cloud.firestore {
     function tournamentDoc(id) { return get(/databases/$(database)/documents/tournaments/$(id)).data; }
     function ownsId(id) { return signedIn() && id.matches('.+_' + request.auth.uid); }
     function validGoals(n) { return n is int && n >= 0 && n <= 30; }
+    function validFoulHalf(p) {
+      return p is map && p.keys().hasOnly(['home', 'away']) && p.keys().hasAll(['home', 'away'])
+        && validGoals(p.home) && validGoals(p.away);
+    }
+    function validFouls(f) {
+      return f is map && f.keys().hasOnly(['p1', 'p2']) && f.keys().hasAll(['p1', 'p2'])
+        && validFoulHalf(f.p1) && validFoulHalf(f.p2);
+    }
+    function validTimeoutHalf(p) {
+      return p is map && p.keys().hasOnly(['home', 'away']) && p.keys().hasAll(['home', 'away'])
+        && p.home is bool && p.away is bool;
+    }
+    function validTimeouts(t) {
+      return t is map && t.keys().hasOnly(['p1', 'p2']) && t.keys().hasAll(['p1', 'p2'])
+        && validTimeoutHalf(t.p1) && validTimeoutHalf(t.p2);
+    }
     function validCorrection(c) {
       return c is map && c.keys().hasOnly(['reason', 'by', 'byName', 'at', 'action'])
         && c.reason is string && c.reason.trim().size() >= 10 && c.reason.size() <= 300
@@ -52,7 +68,9 @@ service cloud.firestore {
       allow read: if true;
       allow create, delete: if isAdmin();
       allow update: if isAdmin() || (isMesario()
-        && changed().hasOnly(['status', 'period', 'clockStartedAt', 'clockElapsedMs', 'clockRunning', 'halftimeStartedAt', 'score', 'penalties', 'finishedAt', 'kickoffAt', 'lastCorrection'])
+        && changed().hasOnly(['status', 'period', 'clockStartedAt', 'clockElapsedMs', 'clockRunning', 'halftimeStartedAt', 'score', 'fouls', 'timeouts', 'penalties', 'finishedAt', 'kickoffAt', 'lastCorrection'])
+        && (!('fouls' in changed()) || ('fouls' in request.resource.data && validFouls(request.resource.data.fouls)))
+        && (!('timeouts' in changed()) || ('timeouts' in request.resource.data && validTimeouts(request.resource.data.timeouts)))
         && (resource.data.status != 'finished' || ('lastCorrection' in changed() && validCorrection(request.resource.data.lastCorrection))));
 
       match /events/{eid} {
@@ -220,11 +238,27 @@ service cloud.firestore {
     }
 
     match /registrations/{rid} {
+      function validRegistration() {
+        let d = request.resource.data;
+        return onlyKeys(['tournamentId', 'type', 'submittedBy', 'teamId', 'teamName', 'name', 'birthDate', 'position', 'phone', 'photoPath', 'documentPath', 'termsAcceptedAt', 'status', 'paymentStatus', 'createdAt'])
+          && d.submittedBy == request.auth.uid
+          && d.status == 'pending'
+          && d.type in ['team', 'athlete']
+          && d.tournamentId is string && d.tournamentId.size() > 0 && d.tournamentId.size() <= 40
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 60
+          && d.phone is string && d.phone.size() > 0 && d.phone.size() <= 30
+          && d.birthDate is string && d.birthDate.size() > 0 && d.birthDate.size() <= 20
+          && d.termsAcceptedAt is int
+          && d.createdAt is int
+          && (!('teamName' in d) || (d.teamName is string && d.teamName.size() <= 40))
+          && (!('teamId' in d) || (d.teamId is string && d.teamId.size() <= 60))
+          && (!('position' in d) || d.position in ['GK', 'DEF', 'MID', 'FWD'])
+          && (!('photoPath' in d) || (d.photoPath is string && d.photoPath.size() <= 300))
+          && (!('documentPath' in d) || (d.documentPath is string && d.documentPath.size() <= 300))
+          && (!('paymentStatus' in d) || d.paymentStatus == 'pending');
+      }
       allow read: if isAdmin() || (signedIn() && resource.data.submittedBy == request.auth.uid);
-      allow create: if signedIn()
-        && request.resource.data.submittedBy == request.auth.uid
-        && request.resource.data.status == 'pending'
-        && request.resource.data.type in ['team', 'athlete'];
+      allow create: if signedIn() && validRegistration();
       allow update, delete: if isAdmin();
     }
 

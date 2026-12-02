@@ -1,13 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { addDoc, doc, updateDoc } from 'firebase/firestore';
-import { ArrowLeftRight, Gift, PackageOpen, Sticker as StickerIcon } from 'lucide-react';
-import type { Sticker } from '@copa/shared';
+import { ArrowLeftRight, Gift, PackageOpen, RefreshCw, Sparkles, Sticker as StickerIcon } from 'lucide-react';
+import type { Sticker, TradeMatchCandidate } from '@copa/shared';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useTournament } from '@/features/tournament/TournamentProvider';
 import { cols, queries } from '@/shared/lib/collections';
 import { useCollection } from '@/shared/lib/data';
 import { api, errorMessage } from '@/shared/lib/api';
-import { Badge, Button, Card, EmptyState, Field, Modal, PageHeader, Select, Tabs, TeamCrest, useToast } from '@/shared/ui';
+import { Avatar, Badge, Button, Card, EmptyState, Field, Input, Modal, PageHeader, Select, Tabs, TeamCrest, useToast } from '@/shared/ui';
 import { cn } from '@/shared/utils/format';
 
 export function StickersPage() {
@@ -145,18 +145,59 @@ function Trades({ stickers, qty, myName }: { stickers: Sticker[]; qty: Map<strin
   const outgoing = useCollection(user ? queries.tradesFrom(user.uid) : null);
   const [open, setOpen] = useState(false);
   const [to, setTo] = useState('');
+  const [toSearch, setToSearch] = useState('');
   const [offer, setOffer] = useState('');
   const [want, setWant] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
+  const [matches, setMatches] = useState<TradeMatchCandidate[]>([]);
+  const [loadingMatches, setLoadingMatches] = useState(false);
   const toast = useToast();
   const byId = new Map(stickers.map((s) => [s.id, s]));
   const name = (id: string) => (byId.get(id) ? `#${byId.get(id)!.number} ${byId.get(id)!.name}` : id);
 
-  const propose = async () => {
-    const target = board.data.find((e) => e.uid === to);
-    if (!user || !target) return;
+  const loadMatches = async () => {
+    if (!tournamentId) return;
+    setLoadingMatches(true);
     try {
-      await addDoc(cols.trades(), { id: '', tournamentId, fromUid: user.uid, fromName: myName, toUid: target.uid, toName: target.displayName, offer: [offer], request: [want], status: 'open', createdAt: Date.now() });
+      const r = await api.findTradeMatches({ tournamentId });
+      setMatches(r.matches);
+    } catch (error) {
+      toast(errorMessage(error), 'error');
+    } finally {
+      setLoadingMatches(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMatches();
+  }, [tournamentId]);
+
+  const openPrefilled = (candidate: TradeMatchCandidate) => {
+    setTo(candidate.uid);
+    setToSearch(candidate.displayName);
+    setOffer(candidate.iHaveTheyWant[0] ?? '');
+    setWant(candidate.theyHaveIWant[0] ?? '');
+    setOpen(true);
+  };
+
+  const propose = async () => {
+    const targetFromBoard = board.data.find((e) => e.uid === to);
+    const targetFromMatch = matches.find((m) => m.uid === to);
+    const targetName = targetFromBoard?.displayName ?? targetFromMatch?.displayName;
+    if (!user || !to || !targetName || !offer || !want || offer === want) return;
+    try {
+      await addDoc(cols.trades(), {
+        id: '',
+        tournamentId,
+        fromUid: user.uid,
+        fromName: myName,
+        toUid: to,
+        toName: targetName,
+        offer: [offer],
+        request: [want],
+        status: 'open',
+        createdAt: Date.now(),
+      });
       toast('Proposta enviada!');
       setOpen(false);
     } catch (error) {
@@ -169,6 +210,7 @@ function Trades({ stickers, qty, myName }: { stickers: Sticker[]; qty: Map<strin
     try {
       await api.acceptTrade({ tradeId: id });
       toast('Troca feita!');
+      loadMatches();
     } catch (error) {
       toast(errorMessage(error), 'error');
     } finally {
@@ -179,10 +221,51 @@ function Trades({ stickers, qty, myName }: { stickers: Sticker[]; qty: Map<strin
   const setStatus = (id: string, status: 'declined' | 'cancelled') => updateDoc(doc(cols.trades(), id), { status }).catch((e) => toast(errorMessage(e), 'error'));
   const openIncoming = incoming.data.filter((t) => t.status === 'open');
   const openOutgoing = outgoing.data.filter((t) => t.status === 'open');
+  const filteredCollectors = board.data.filter(
+    (e) => e.uid !== user?.uid && (!toSearch.trim() || e.displayName.toLowerCase().includes(toSearch.trim().toLowerCase())),
+  );
 
   return (
     <div className="flex flex-col gap-6">
-      <Button className="w-fit" icon={<ArrowLeftRight className="size-4" />} onClick={() => setOpen(true)}>Propor troca</Button>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button icon={<ArrowLeftRight className="size-4" />} onClick={() => { setTo(''); setToSearch(''); setOffer(''); setWant(''); setOpen(true); }}>
+          Propor troca
+        </Button>
+        <Button variant="secondary" icon={<RefreshCw className="size-4" />} loading={loadingMatches} onClick={loadMatches}>
+          Atualizar combinações
+        </Button>
+      </div>
+
+      <section>
+        <h3 className="mb-2 flex items-center gap-2 font-black">
+          <Sparkles className="size-4 text-yellow-400" /> Combinações perfeitas
+        </h3>
+        {loadingMatches && matches.length === 0 ? (
+          <p className="text-sm text-gray-500">Procurando colecionadores compatíveis...</p>
+        ) : matches.length === 0 ? (
+          <p className="text-sm text-gray-500">Nenhuma combinação automática agora. Abra mais pacotes ou proponha manualmente.</p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {matches.map((c) => (
+              <Card key={c.uid} className="flex flex-col gap-3 p-4 text-sm">
+                <div className="flex items-center gap-3">
+                  <Avatar name={c.displayName} src={c.photoURL} size="sm" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-bold text-white">{c.displayName}</p>
+                    <p className="text-xs text-emerald-300">{c.matchCount} {c.matchCount === 1 ? 'troca possível' : 'trocas possíveis'}</p>
+                  </div>
+                  <Button size="sm" onClick={() => openPrefilled(c)}>Propor</Button>
+                </div>
+                <div className="grid gap-1 text-xs text-gray-400">
+                  <p className="truncate"><strong className="text-gray-200">Tem para você:</strong> {c.theyHaveIWant.slice(0, 3).map(name).join(', ')}</p>
+                  <p className="truncate"><strong className="text-gray-200">Quer de você:</strong> {c.iHaveTheyWant.slice(0, 3).map(name).join(', ')}</p>
+                </div>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+
       <section>
         <h3 className="mb-2 font-black">Recebidas</h3>
         {openIncoming.length === 0 && <p className="text-sm text-gray-500">Nenhuma proposta.</p>}
@@ -206,10 +289,16 @@ function Trades({ stickers, qty, myName }: { stickers: Sticker[]; qty: Map<strin
       </section>
       <Modal open={open} onClose={() => setOpen(false)} title="Propor troca">
         <div className="flex flex-col gap-4">
+          <Field label="Buscar colecionador">
+            <Input value={toSearch} onChange={(e) => setToSearch(e.target.value)} placeholder="Digite o nome..." />
+          </Field>
           <Field label="Com quem">
             <Select value={to} onChange={(e) => setTo(e.target.value)}>
               <option value="">Escolha</option>
-              {board.data.filter((e) => e.uid !== user?.uid).map((e) => <option key={e.uid} value={e.uid}>{e.displayName}</option>)}
+              {matches.filter((m) => !filteredCollectors.some((f) => f.uid === m.uid)).map((m) => (
+                <option key={m.uid} value={m.uid}>{m.displayName} (combinação)</option>
+              ))}
+              {filteredCollectors.map((e) => <option key={e.uid} value={e.uid}>{e.displayName}</option>)}
             </Select>
           </Field>
           <Field label="Eu dou (repetida)">
@@ -224,7 +313,7 @@ function Trades({ stickers, qty, myName }: { stickers: Sticker[]; qty: Map<strin
               {stickers.filter((s) => (qty.get(s.id) ?? 0) === 0).map((s) => <option key={s.id} value={s.id}>{name(s.id)}</option>)}
             </Select>
           </Field>
-          <Button onClick={propose} disabled={!to || !offer || !want}>Enviar proposta</Button>
+          <Button onClick={propose} disabled={!to || !offer || !want || offer === want}>Enviar proposta</Button>
         </div>
       </Modal>
     </div>

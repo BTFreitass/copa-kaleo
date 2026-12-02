@@ -6,8 +6,8 @@
 > Humanos: leiam antes de pegar uma tarefa, para não fazer em dobro.
 > **Nunca escreva senhas, chaves secretas ou tokens neste arquivo.**
 
-**Última atualização:** 2026-11-14 · Bruno (com Claude)
-**Branch de trabalho:** `hmg` · **Produção:** `main` (site antigo ainda no ar)
+**Última atualização:** 2026-12-02 · Bruno (com Antigravity)
+**Branch de trabalho:** `feat/melhorias-e-futsal` (base `hmg`) · **Produção:** `main` (site antigo ainda no ar)
 
 ---
 
@@ -61,7 +61,8 @@ Antes de começar uma tarefa, escreva aqui e faça push, para o outro saber. Ao 
 
 | PR | De → Para | O que faz | Situação |
 |---|---|---|---|
-| #6 | `feat/paleta-personalizavel` → `hmg` | Esquema de cores Quadra noturna (padrão) e tela Admin → Personalização para trocar o esquema | Aberto, aguardando revisão (Bruno) |
+| #7 | `feat/melhorias-e-futsal` → `hmg` | Correções críticas, escala RTDB/Firestore e F26–F30 (Futsal, Overlay OBS, Match de Trocas, Suspensões + Súmula PDF, Relatório Patrocinadores + CSV) | Aberto, aguardando revisão (Bruno) |
+| #6 | `feat/paleta-personalizavel` → `hmg` | Esquema de cores Quadra noturna (padrão) e tela Admin → Personalização para trocar o esquema | Já mesclado na `hmg` |
 
 Já mesclados: #1 `chore/deploy-firestore` → `hmg` e #2 `hotfix/senha-site-antigo` → `main` (2026-11-11, Bruno (Claude)); #3 `docs/status-pos-merge` → `hmg` (2026-11-12, Bruno), com as cores novas, o modo claro/escuro, o cronômetro e o tempo de jogo do mesário, o MySQL e as correções do site; #4 `docs/status-pos-pr3` → `hmg` (2026-11-13, Bruno), com a criação da edição pelo painel; #5 `feat/F17-travar-jogo-encerrado` → `hmg` (2026-11-14, Bruno), com a trava de jogo encerrado.
 
@@ -90,6 +91,17 @@ Tudo que mexeu no Firebase real (`copakaleo`) ou no site oficial. Uma linha por 
 ## Diário
 
 Uma entrada por sessão de trabalho, a mais recente no topo. Curta: o que mudou, o que ficou pela metade, o que o próximo precisa saber.
+
+### 2026-12-02 · Bruno (Antigravity)
+- Branch `feat/melhorias-e-futsal` criada a partir de `origin/hmg` com pacote de correções críticas + 5 novas funcionalidades (F26–F30):
+  - **Segurança e integridade:** `acceptTrade` agora agrupa IDs duplicados (evita saldo negativo) e recalcula conquistas de álbum para ambos; `randomToken` trocado para `crypto.randomBytes`; `resolveBracket` travado para não sobrescrever mata-mata já iniciado (`status !== 'scheduled'`); `registrations` endurecido em `firestore.rules` + validação de 8 MB e limpeza de arquivos no cliente; `draft.ts` grava o `source` real (`ai_draft` ou `template`).
+  - **Performance/escala:** `onMatchEventWritten` agora usa `recomputePlayerStatsForPlayers` (apenas atletas afetados pelo lance); `database.rules.json` e `Reactions.tsx` ganharam throttle de 800 ms (`lastSent/$uid`) e janela de timestamp no `stream`; `firestore.indexes.json` ganhou override `COLLECTION_GROUP` para `collection`.
+  - **F26 (Futsal no Mesário/Placar/Telão):** faltas acumuladas por período (alerta visual de 6ª+ falta / tiro livre direto) e pedido de tempo técnico (1 por período, pausa cronômetro automaticamente).
+  - **F27 (Overlay OBS):** nova rota pública `/overlay` transparente para *Browser Source* com placar, cronômetro, faltas e banner animado de gol/vermelho.
+  - **F28 (Match de Trocas):** nova callable `findTradeMatches` + seção "Combinações perfeitas" e busca de colecionadores em `StickersPage`.
+  - **F29 (Suspensões e Súmula PDF):** `computeSuspensions` em `packages/shared`, regras disciplinares configuráveis em `Admin → Torneio`, badges `Suspenso`/`Pendurado` no Mesário e na página do jogo, e `MatchSheetModal` imprimível em PDF.
+  - **F30 (Relatório Patrocinadores + Inscrições CSV/Pgto):** nova callable `getSponsorReport`, tela `Admin → Relatório` imprimível em PDF, filtros + status de pagamento + exportação CSV (UTF-8 BOM) em `Admin → Inscrições`.
+- Regras novas em `firestore.rules`, `firestore.indexes.json` e `database.rules.json` ainda precisam ser publicadas em produção junto com o deploy das Functions.
 
 ### 2026-11-14 · Bruno (Claude)
 - Novo esquema de cores **Quadra noturna**, agora o padrão: fundo e cartões em grafite neutro, título "COPA KALEO 2027" em azul/branco/vermelho sólidos e linhas de quadra de futsal no destaque da home. O visual anterior virou o esquema **Clássico**.

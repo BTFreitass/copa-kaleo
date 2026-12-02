@@ -1,17 +1,38 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { doc, increment, updateDoc, writeBatch } from 'firebase/firestore';
-import { ArrowLeft, Clock, Lock, Undo2, WifiOff } from 'lucide-react';
-import { activeEvents, clockPause, matchClock, matchTiming, needsCorrection, type Correction, type CorrectionAction, type Match, type MatchEvent, type MatchEventType, type Player } from '@copa/shared';
+import { ArrowLeft, Clock, Cloud, CloudOff, FileText, Lock, Minus, Plus, Timer, Undo2 } from 'lucide-react';
+import {
+  FUTSAL_FOUL_LIMIT,
+  activeEvents,
+  clockPause,
+  isDirectFreeKick,
+  matchClock,
+  matchFouls,
+  matchTimeouts,
+  matchTiming,
+  needsCorrection,
+  periodFouls,
+  periodTimeouts,
+  type Correction,
+  type CorrectionAction,
+  type Match,
+  type MatchEvent,
+  type MatchEventType,
+  type Player,
+  type PlayerDisciplineStatus,
+} from '@copa/shared';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { useTournament } from '@/features/tournament/TournamentProvider';
 import { cols, queries, refs } from '@/shared/lib/collections';
-import { useCollection, useDocument, useNow } from '@/shared/lib/data';
+import { useCollection, useDocument, useNow, useOnlineStatus } from '@/shared/lib/data';
 import { db } from '@/shared/lib/firebase';
 import { api, errorMessage } from '@/shared/lib/api';
-import { Button, Card, EmptyState, Field, Input, Modal, PageLoader, TeamCrest, useToast } from '@/shared/ui';
+import { Badge, Button, Card, EmptyState, Field, Input, Modal, PageLoader, TeamCrest, useToast } from '@/shared/ui';
 import { cn } from '@/shared/utils/format';
 import { Timeline, eventLabel, slotName } from '@/features/matches/components';
+import { MatchSheetModal } from '@/features/matches/MatchSheetModal';
+import { useTournamentDiscipline } from '@/features/matches/useTournamentDiscipline';
 import { ClockPanel } from './ClockPanel';
 import { CorrectionModal, type CorrectionRequest } from './CorrectionModal';
 
@@ -27,8 +48,11 @@ export function MesarioPage() {
   const toast = useToast();
   const [pending, setPending] = useState<Pending>(null);
   const [penalties, setPenalties] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [justify, setJustify] = useState<CorrectionRequest | null>(null);
-  const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  const online = useOnlineStatus();
+  const discipline = useTournamentDiscipline();
+  const pendingWrites = match.hasPendingWrites || events.hasPendingWrites;
 
   const timing = matchTiming(tournament?.format);
   const half = timing.halfMin;
@@ -152,13 +176,45 @@ export function MesarioPage() {
   };
 
   const roster = (side: 'home' | 'away') => players.filter((p) => p.teamId === (side === 'home' ? m.homeTeamId : m.awayTeamId)).sort((a, b) => a.number - b.number);
+  const fouls = periodFouls(m);
+  const timeouts = periodTimeouts(m);
+
+  const changeFoul = (side: 'home' | 'away', delta: number) => {
+    const all = matchFouls(m);
+    const key = m.period === 2 ? 'p2' : 'p1';
+    const nextVal = Math.max(0, Math.min(30, all[key][side] + delta));
+    const next = { ...all, [key]: { ...all[key], [side]: nextVal } };
+    update({ fouls: next });
+  };
+
+  const toggleTimeout = (side: 'home' | 'away') => {
+    const all = matchTimeouts(m);
+    const key = m.period === 2 ? 'p2' : 'p1';
+    const used = !all[key][side];
+    const next = { ...all, [key]: { ...all[key], [side]: used } };
+    const patch: Partial<Match> = { timeouts: next };
+    if (used && m.status === 'live' && clock?.running) Object.assign(patch, clockPause(m, Date.now()));
+    update(patch);
+    toast(used ? `Pedido de tempo (${m[side]?.shortName ?? side}). Cronômetro pausado.` : 'Pedido de tempo restaurado.', 'info');
+  };
 
   return (
     <div className="mx-auto flex max-w-xl flex-col gap-4 pb-10">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link to="/admin/jogos" className="flex items-center gap-1 text-sm text-gray-400"><ArrowLeft className="size-4" /> Jogos</Link>
         <span className="text-xs font-bold text-gray-500">{m.code} · Modo mesário</span>
-        {!online && <span className="flex items-center gap-1 text-xs font-bold text-yellow-300"><WifiOff className="size-4" /> Offline: salvando no aparelho</span>}
+        <div className="flex items-center gap-2">
+          {!online ? (
+            <span className="flex items-center gap-1 text-xs font-bold text-yellow-300"><CloudOff className="size-4" /> Offline · salvando local</span>
+          ) : pendingWrites ? (
+            <span className="flex items-center gap-1 text-xs font-bold text-blue-300"><Cloud className="size-4 animate-pulse" /> Sincronizando...</span>
+          ) : (
+            <span className="flex items-center gap-1 text-xs font-semibold text-emerald-400"><Cloud className="size-4" /> Sincronizado</span>
+          )}
+          <Button size="sm" variant="ghost" icon={<FileText className="size-4" />} onClick={() => setSheetOpen(true)}>
+            Súmula
+          </Button>
+        </div>
       </div>
 
       <Card className="p-4">
@@ -187,6 +243,58 @@ export function MesarioPage() {
           <Lock className="size-5 shrink-0" />
           <p><b>Jogo encerrado.</b> Para lançar gol, cartão ou desfazer um lance agora, é preciso escrever uma justificativa. Ela fica registrada com o seu nome.</p>
         </div>
+      )}
+
+      {m.status !== 'scheduled' && !locked && (
+        <Card className="p-4">
+          <p className="mb-3 text-xs font-bold uppercase text-gray-500">Futsal · Faltas e Tempo ({m.period}º tempo)</p>
+          <div className="grid grid-cols-2 gap-3">
+            {(['home', 'away'] as const).map((side) => {
+              const count = fouls[side];
+              const usedTimeout = timeouts[side];
+              return (
+                <div key={side} className="flex flex-col gap-2 rounded-xl border border-gray-800 bg-gray-950/60 p-3">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="truncate">{m[side]?.shortName}</span>
+                    <span className={cn(count >= FUTSAL_FOUL_LIMIT ? 'text-red-400' : 'text-gray-400')}>{count} faltas</span>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: FUTSAL_FOUL_LIMIT }, (_, i) => (
+                      <span
+                        key={i}
+                        className={cn(
+                          'h-2 flex-1 rounded-full',
+                          i < count ? (count >= FUTSAL_FOUL_LIMIT ? 'bg-red-500' : 'bg-yellow-400') : 'bg-gray-800',
+                        )}
+                      />
+                    ))}
+                  </div>
+                  {isDirectFreeKick(count) && (
+                    <span className="rounded-md bg-red-500/20 px-2 py-0.5 text-center text-[10px] font-black uppercase text-red-300">
+                      6ª+ Tiro livre direto
+                    </span>
+                  )}
+                  <div className="flex gap-1.5">
+                    <Button size="sm" variant="secondary" className="px-2.5" disabled={count === 0} onClick={() => changeFoul(side, -1)}>
+                      <Minus className="size-4" />
+                    </Button>
+                    <Button size="sm" variant="secondary" className="flex-1" icon={<Plus className="size-4" />} onClick={() => changeFoul(side, 1)}>
+                      Falta
+                    </Button>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant={usedTimeout ? 'ghost' : 'secondary'}
+                    icon={<Timer className="size-4" />}
+                    onClick={() => toggleTimeout(side)}
+                  >
+                    {usedTimeout ? 'Tempo usado ✓' : 'Pedir tempo'}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
       )}
 
       {m.status !== 'scheduled' && (
@@ -235,7 +343,22 @@ export function MesarioPage() {
 
       <CorrectionModal request={justify} onClose={() => setJustify(null)} />
 
-      <PlayerPicker pending={pending} match={m} roster={pending ? roster(pending.type === 'own_goal' ? (pending.side === 'home' ? 'away' : 'home') : pending.side) : []} onClose={() => setPending(null)} onConfirm={(player, assist) => pending && confirmEvent(pending.type, pending.type === 'own_goal' ? (pending.side === 'home' ? 'away' : 'home') : pending.side, player, assist)} />
+      <PlayerPicker
+        pending={pending}
+        match={m}
+        roster={pending ? roster(pending.type === 'own_goal' ? (pending.side === 'home' ? 'away' : 'home') : pending.side) : []}
+        discipline={discipline}
+        onClose={() => setPending(null)}
+        onConfirm={(player, assist) => pending && confirmEvent(pending.type, pending.type === 'own_goal' ? (pending.side === 'home' ? 'away' : 'home') : pending.side, player, assist)}
+      />
+
+      <MatchSheetModal
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        match={m}
+        events={events.data}
+        tournamentName={tournament?.name ?? 'Copa Kaleo'}
+      />
 
       <PenaltiesModal open={penalties} match={m} onClose={() => setPenalties(false)} onSave={async (home, away) => {
         await update({ penalties: { home, away }, status: 'finished', finishedAt: Date.now() });
@@ -255,7 +378,21 @@ function CorrectionItem({ label, fix }: { label: string; fix: Correction }) {
   );
 }
 
-function PlayerPicker({ pending, match, roster, onClose, onConfirm }: { pending: Pending; match: Match; roster: Player[]; onClose: () => void; onConfirm: (player: Player | null, assist: Player | null) => void }) {
+function PlayerPicker({
+  pending,
+  match,
+  roster,
+  discipline,
+  onClose,
+  onConfirm,
+}: {
+  pending: Pending;
+  match: Match;
+  roster: Player[];
+  discipline: Record<string, PlayerDisciplineStatus>;
+  onClose: () => void;
+  onConfirm: (player: Player | null, assist: Player | null) => void;
+}) {
   const [player, setPlayer] = useState<Player | null>(null);
   const isGoal = pending?.type === 'goal';
   const close = () => {
@@ -268,21 +405,33 @@ function PlayerPicker({ pending, match, roster, onClose, onConfirm }: { pending:
     <Modal open onClose={close} title={player && isGoal ? 'Assistência de?' : title}>
       <p className="mb-3 text-sm text-gray-400">{slotName(match, pending.side)}</p>
       <div className="grid grid-cols-2 gap-2">
-        {roster.filter((p) => p.id !== player?.id).map((p) => (
-          <Button
-            key={p.id}
-            size="lg"
-            variant="secondary"
-            className="justify-start"
-            onClick={() => {
-              if (isGoal && !player) return setPlayer(p);
-              onConfirm(player ?? p, player ? p : null);
-              setPlayer(null);
-            }}
-          >
-            <span className="w-6 font-mono text-gray-400">{p.number}</span> {p.name}
-          </Button>
-        ))}
+        {roster.filter((p) => p.id !== player?.id).map((p) => {
+          const disc = discipline[p.id];
+          const suspended = disc?.suspendedForMatchId === match.id;
+          return (
+            <Button
+              key={p.id}
+              size="lg"
+              variant="secondary"
+              className="justify-between"
+              onClick={() => {
+                if (isGoal && !player) return setPlayer(p);
+                onConfirm(player ?? p, player ? p : null);
+                setPlayer(null);
+              }}
+            >
+              <span className="flex items-center gap-2 truncate">
+                <span className="w-6 font-mono text-gray-400">{p.number}</span>
+                <span className="truncate">{p.name}</span>
+              </span>
+              {suspended ? (
+                <Badge tone="red">Susp.</Badge>
+              ) : disc?.pendingYellow ? (
+                <Badge tone="yellow">Pend.</Badge>
+              ) : null}
+            </Button>
+          );
+        })}
       </div>
       <Button
         variant="ghost"

@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { ClipboardList, Users } from 'lucide-react';
+import { ClipboardList, FileText, Users } from 'lucide-react';
 import { STAGE_LABEL, activeEvents, type Match, type Stage } from '@copa/shared';
 import { useTournament } from '@/features/tournament/TournamentProvider';
 import { refs, queries } from '@/shared/lib/collections';
 import { useCollection, useDocument } from '@/shared/lib/data';
-import { Badge, Card, EmptyState, PageHeader, PageLoader, Tabs, TeamCrest } from '@/shared/ui';
+import { Badge, Button, Card, EmptyState, PageHeader, PageLoader, Tabs, TeamCrest } from '@/shared/ui';
 import { formatTime } from '@/shared/utils/format';
 import { MatchCard, Scoreboard, Timeline, slotName } from './components';
+import { MatchSheetModal } from './MatchSheetModal';
+import { useTournamentDiscipline } from './useTournamentDiscipline';
 import { MvpVote } from '@/features/fan/MvpVote';
 import { PredictionWidget } from '@/features/predictions/PredictionWidget';
 import { ShareableCard, StoryFrame } from '@/shared/components/ShareCard';
@@ -61,9 +63,11 @@ export function MatchPage() {
   const { id = '' } = useParams();
   const match = useDocument(refs.match(id));
   const events = useCollection(queries.events(id));
-  const { players } = useTournament();
+  const { players, tournament } = useTournament();
   const { user } = useAuth();
+  const discipline = useTournamentDiscipline();
   const [tab, setTab] = useState<'timeline' | 'escalacao' | 'card'>('timeline');
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   if (match.loading) return <PageLoader />;
   if (!match.data) return <EmptyState title="Jogo não encontrado" action={<Link to="/jogos" className="text-purple-300">Voltar aos jogos</Link>} />;
@@ -84,6 +88,13 @@ export function MatchPage() {
             <div className="mt-6 grid grid-cols-2 gap-4 text-sm text-gray-300">
               <ul className="text-right">{goals.filter((g) => g.teamId === m.homeTeamId).map((g) => <li key={g.id}>⚽ {g.playerName} {g.minute}'</li>)}</ul>
               <ul>{goals.filter((g) => g.teamId === m.awayTeamId).map((g) => <li key={g.id}>⚽ {g.playerName} {g.minute}'</li>)}</ul>
+            </div>
+          )}
+          {m.status !== 'scheduled' && (
+            <div className="mt-4 flex justify-center">
+              <Button size="sm" variant="secondary" icon={<FileText className="size-4" />} onClick={() => setSheetOpen(true)}>
+                Ver súmula / PDF
+              </Button>
             </div>
           )}
         </div>
@@ -120,14 +131,23 @@ export function MatchPage() {
                       {players
                         .filter((p) => p.teamId === teamId)
                         .sort((a, b) => a.number - b.number)
-                        .map((p) => (
-                          <li key={p.id}>
-                            <Link to={`/jogadores/${p.id}`} className="flex gap-2 text-gray-300 hover:text-white">
-                              <span className="w-6 text-right font-mono text-gray-500">{p.number}</span>
-                              {p.name}
-                            </Link>
-                          </li>
-                        ))}
+                        .map((p) => {
+                          const disc = discipline[p.id];
+                          const suspended = disc?.suspendedForMatchId === m.id;
+                          return (
+                            <li key={p.id} className="flex items-center justify-between gap-2">
+                              <Link to={`/jogadores/${p.id}`} className="flex gap-2 text-gray-300 hover:text-white">
+                                <span className="w-6 text-right font-mono text-gray-500">{p.number}</span>
+                                {p.name}
+                              </Link>
+                              {suspended ? (
+                                <Badge tone="red">Suspenso</Badge>
+                              ) : disc?.pendingYellow ? (
+                                <Badge tone="yellow">Pendurado</Badge>
+                              ) : null}
+                            </li>
+                          );
+                        })}
                     </ul>
                   </Card>
                 );
@@ -157,6 +177,14 @@ export function MatchPage() {
           )}
         </aside>
       </div>
+      <MatchSheetModal
+        open={sheetOpen}
+        onClose={() => setSheetOpen(false)}
+        match={m}
+        events={events.data}
+        tournamentName={tournament?.name ?? 'Copa Kaleo'}
+        showSignatures={false}
+      />
     </div>
   );
 }

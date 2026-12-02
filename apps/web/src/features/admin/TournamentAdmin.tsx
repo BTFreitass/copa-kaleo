@@ -3,12 +3,14 @@ import { Link } from 'react-router';
 import { doc, updateDoc, writeBatch } from 'firebase/firestore';
 import { AlertTriangle, Flag, Hammer, Medal, Sticker, Timer, Trophy } from 'lucide-react';
 import {
+  DEFAULT_DISCIPLINE_RULES,
   FUTSAL_TIMING,
   matchTiming,
   STAGE_LABEL,
   buildTournament,
   describeSlot,
   validateFormat,
+  type DisciplineRules,
   type Match,
   type TournamentFormat,
   type TournamentPhase,
@@ -57,6 +59,7 @@ export function TournamentAdmin() {
   const toast = useToast();
   const [busy, setBusy] = useState<string | null>(null);
   const [format, setFormat] = useState<TournamentFormat | null>(null);
+  const [discipline, setDiscipline] = useState<DisciplineRules | null>(null);
   const [info, setInfo] = useState<{ name: string; eventDate: string } | null>(null);
   const [revelation, setRevelation] = useState('');
 
@@ -92,6 +95,10 @@ export function TournamentAdmin() {
   };
   const saveTiming = () =>
     run('timing', () => updateDoc(refs.tournament(tournamentId), { format: { ...f, halfDurationMin: timing.halfMin, halftimeMin: timing.halftimeMin, matchDurationMin: timing.playMin, teamCount: teams.length } }), 'Tempo de jogo salvo.');
+
+  const disc = discipline ?? tournament.disciplineRules ?? DEFAULT_DISCIPLINE_RULES;
+  const saveDiscipline = () =>
+    run('discipline', () => updateDoc(refs.tournament(tournamentId), { disciplineRules: disc }), 'Regras disciplinares salvas.');
 
   const saveInfo = () => run('info', () => updateDoc(refs.tournament(tournamentId), { name: i.name, eventDate: i.eventDate, format: { ...f, teamCount: teams.length } }), 'Torneio atualizado.');
 
@@ -165,6 +172,34 @@ export function TournamentAdmin() {
             </Button>
           ))}
         </div>
+      </Card>
+
+      <Card className="p-5">
+        <h2 className="mb-1 flex items-center gap-2 text-lg font-black"><AlertTriangle className="size-5" /> Disciplina e suspensões</h2>
+        <p className="mb-4 text-sm text-gray-400">
+          Cartão vermelho suspende sempre no jogo seguinte. Configure aqui o limite de cartões amarelos acumulados.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Amarelos para suspensão">
+            <Input
+              type="number"
+              min={1}
+              max={5}
+              value={disc.yellowsForSuspension}
+              onChange={(e) => setDiscipline({ ...disc, yellowsForSuspension: Math.max(1, Number(e.target.value)) })}
+            />
+          </Field>
+          <Field label="Zerar amarelos no mata-mata">
+            <Select
+              value={disc.resetYellowsAtKnockout ? 'yes' : 'no'}
+              onChange={(e) => setDiscipline({ ...disc, resetYellowsAtKnockout: e.target.value === 'yes' })}
+            >
+              <option value="no">Não zerar</option>
+              <option value="yes">Sim, zerar no mata-mata</option>
+            </Select>
+          </Field>
+        </div>
+        <Button className="mt-4" onClick={saveDiscipline} loading={busy === 'discipline'}>Salvar regras disciplinares</Button>
       </Card>
 
       <Card className="p-5">

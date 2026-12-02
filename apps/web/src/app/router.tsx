@@ -28,6 +28,7 @@ const checkin = () => import('@/features/fan/CheckinPage');
 const registration = () => import('@/features/registrations/RegistrationPage');
 const magic = () => import('@/features/auth/MagicLinkPage');
 const telao = () => import('@/features/telao/TelaoPage');
+const overlay = () => import('@/features/overlay/OverlayPage');
 const mesario = () => import('@/features/mesario/MesarioPage');
 const adminLayout = () => import('@/features/admin/AdminLayout');
 const adminTournament = () => import('@/features/admin/TournamentAdmin');
@@ -35,6 +36,7 @@ const adminTeams = () => import('@/features/admin/TeamsAdmin');
 const adminMatches = () => import('@/features/admin/MatchesAdmin');
 const adminPosts = () => import('@/features/admin/PostsAdmin');
 const adminMisc = () => import('@/features/admin/MiscAdmin');
+const adminReport = () => import('@/features/admin/SponsorReportAdmin');
 const adminAppearance = () => import('@/features/admin/AppearanceAdmin');
 
 function RouteError() {
@@ -52,6 +54,7 @@ function RouteError() {
 
 export const router = createBrowserRouter([
   { path: '/telao', element: page(telao, 'TelaoPage'), errorElement: <RouteError /> },
+  { path: '/overlay', element: page(overlay, 'OverlayPage'), errorElement: <RouteError /> },
   {
     path: '/',
     element: <PublicLayout />,
@@ -99,6 +102,7 @@ export const router = createBrowserRouter([
           { path: 'inscricoes', element: page(adminMisc, 'RegistrationsAdmin') },
           { path: 'mural', element: page(adminMisc, 'WallAdmin') },
           { path: 'cupons', element: page(adminMisc, 'CouponsAdmin') },
+          { path: 'relatorio', element: page(adminReport, 'SponsorReportAdmin') },
           { path: 'config', element: page(adminMisc, 'SettingsAdmin') },
           { path: 'personalizacao', element: page(adminAppearance, 'AppearanceAdmin') },
           { path: 'usuarios', element: page(adminMisc, 'UsersAdmin') },

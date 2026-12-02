@@ -18,12 +18,18 @@ import {
   buildTournament,
   computeGroupStandings,
   computeMedals,
+  computeSuspensions,
   extractYouTubeId,
+  isDirectFreeKick,
+  isFoulLimitReached,
+  matchFouls,
+  matchTimeouts,
   qualificationOdds,
   resolveBracket,
   scorePrediction,
   validateFormat,
   type Match,
+  type MatchEvent,
   type TournamentFormat,
 } from './index';
 
@@ -264,5 +270,81 @@ describe('correção de jogo encerrado', () => {
     expect(correctionError('   gol    ')).not.toBeNull();
     expect(correctionError('x'.repeat(301))).not.toBeNull();
     expect(correctionError('Súmula do árbitro: gol aos 18 não lançado')).toBeNull();
+  });
+});
+
+describe('trava de chaveamento em jogos já iniciados', () => {
+  const built = buildTournament(format(), teams, 0);
+  const groupTeams = teams.map((t) => ({ ...snap(t.id), group: built.groups[t.id] ?? null }));
+
+  it('não sobrescreve semifinal que já começou ou terminou', () => {
+    const matches = toMatches(format());
+    for (const m of matches.filter((x) => x.stage === 'group')) {
+      m.status = 'finished';
+      m.score = { home: Number(m.homeTeamId!.slice(1)) % 3, away: 0 };
+    }
+    const semi = matches.find((x) => x.stage === 'semi')!;
+    semi.status = 'live';
+    const assignments = resolveBracket(groupTeams, matches);
+    expect(assignments.some((a) => a.matchId === semi.id)).toBe(false);
+  });
+});
+
+describe('futsal: faltas e tempos técnicos', () => {
+  it('retorna zeros para jogos antigos e identifica 5ª/6ª falta', () => {
+    expect(matchFouls({})).toEqual({ p1: { home: 0, away: 0 }, p2: { home: 0, away: 0 } });
+    expect(matchTimeouts({})).toEqual({ p1: { home: false, away: false }, p2: { home: false, away: false } });
+    expect(isFoulLimitReached(4)).toBe(false);
+    expect(isFoulLimitReached(5)).toBe(true);
+    expect(isDirectFreeKick(5)).toBe(false);
+    expect(isDirectFreeKick(6)).toBe(true);
+  });
+});
+
+describe('suspensões disciplinares', () => {
+  const card = (id: string, type: 'yellow' | 'red', playerId: string, teamId: string, createdAt: number): MatchEvent => ({
+    id,
+    type,
+    minute: 10,
+    period: 1,
+    teamId,
+    playerId,
+    createdBy: 'm',
+    createdAt,
+    voided: false,
+  });
+
+  const baseMatches = [
+    { id: 'm1', stage: 'group' as const, order: 1, status: 'finished' as const, homeTeamId: 't1', awayTeamId: 't2' },
+    { id: 'm2', stage: 'group' as const, order: 2, status: 'finished' as const, homeTeamId: 't1', awayTeamId: 't3' },
+    { id: 'm3', stage: 'semi' as const, order: 3, status: 'scheduled' as const, homeTeamId: 't1', awayTeamId: 't4' },
+  ];
+
+  it('suspende após 2 amarelos acumulados e marca pendurado com 1', () => {
+    const oneYellow = computeSuspensions(baseMatches, { m1: [card('e1', 'yellow', 'p1', 't1', 1)] });
+    expect(oneYellow.p1?.pendingYellow).toBe(true);
+    expect(oneYellow.p1?.suspendedForMatchId).toBeNull();
+
+    const twoYellows = computeSuspensions(baseMatches, {
+      m1: [card('e1', 'yellow', 'p1', 't1', 1)],
+      m2: [card('e2', 'yellow', 'p1', 't1', 2)],
+    });
+    expect(twoYellows.p1?.suspendedForMatchId).toBe('m3');
+  });
+
+  it('suspende no jogo seguinte por vermelho direto e cumpre após o jogo encerrar', () => {
+    const redInM1 = computeSuspensions(baseMatches, { m1: [card('e1', 'red', 'p1', 't1', 1)] });
+    expect(redInM1.p1?.suspendedForMatchId).toBeNull();
+    const redInM2 = computeSuspensions(baseMatches, { m2: [card('e1', 'red', 'p1', 't1', 1)] });
+    expect(redInM2.p1?.suspendedForMatchId).toBe('m3');
+  });
+
+  it('zera amarelos acumulados no mata-mata quando configurado', () => {
+    const status = computeSuspensions(
+      baseMatches,
+      { m1: [card('e1', 'yellow', 'p1', 't1', 1)] },
+      { yellowsForSuspension: 2, resetYellowsAtKnockout: true },
+    );
+    expect(status.p1?.pendingYellow).toBe(false);
   });
 });

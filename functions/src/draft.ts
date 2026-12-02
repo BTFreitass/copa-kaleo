@@ -57,7 +57,7 @@ export const generateMatchDraft = onCall({ secrets: [anthropicKey], timeoutSecon
     matchId,
     authorId: user.uid,
     authorName: 'Redação Copa Kaleo',
-    source: 'ai_draft',
+    source,
     status: 'draft',
     publishedAt: null,
     updatedAt: Date.now(),

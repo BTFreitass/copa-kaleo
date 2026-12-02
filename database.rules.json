@@ -11,10 +11,16 @@
             }
           }
         },
+        "lastSent": {
+          "$uid": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.isNumber() && newData.val() <= now && (!data.exists() || newData.val() >= data.val() + 800)"
+          }
+        },
         "stream": {
           "$pushId": {
             ".write": "auth != null && !data.exists()",
-            ".validate": "newData.hasChildren(['e', 't', 'u', 'ts']) && newData.child('u').val() === auth.uid && newData.child('e').isString() && newData.child('e').val().length <= 4 && newData.child('ts').val() <= now"
+            ".validate": "newData.hasChildren(['e', 't', 'u', 'ts']) && newData.child('u').val() === auth.uid && newData.child('e').isString() && newData.child('e').val().length <= 4 && newData.child('ts').val() <= now && newData.child('ts').val() >= now - 15000"
           }
         }
       }

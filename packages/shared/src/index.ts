@@ -9,3 +9,5 @@ export * from './gamification';
 export * from './utils';
 export * from './edition';
 export * from './palette';
+export * from './futsal';
+export * from './discipline';

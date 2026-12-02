@@ -1,5 +1,5 @@
 import { Link } from 'react-router';
-import { STAGE_LABEL, describeSlot, isPredictionOpen, matchClock, matchTiming, type Match, type MatchEvent } from '@copa/shared';
+import { FUTSAL_FOUL_LIMIT, STAGE_LABEL, describeSlot, isDirectFreeKick, isPredictionOpen, matchClock, matchTiming, periodFouls, type Match, type MatchEvent } from '@copa/shared';
 import { useNow } from '@/shared/lib/data';
 import { Badge, LiveDot, TeamCrest } from '@/shared/ui';
 import { cn, formatCountdown, formatTime } from '@/shared/utils/format';
@@ -102,10 +102,28 @@ export function Scoreboard({ match, big }: { match: Match; big?: boolean }) {
 }
 
 function TeamSide({ match, side, big }: { match: Match; side: 'home' | 'away'; big?: boolean }) {
+  const fouls = periodFouls(match)[side];
+  const showFouls = match.status === 'live' || match.status === 'halftime';
   return (
     <div className="flex w-24 flex-col items-center gap-2 text-center sm:w-40">
       <TeamCrest team={match[side]} size={big ? 'xl' : 'lg'} />
       <span className={cn('font-bold leading-tight', big ? 'text-lg sm:text-2xl' : 'text-sm sm:text-base')}>{slotName(match, side)}</span>
+      {showFouls && (
+        <div className="flex flex-col items-center gap-1">
+          <div className="flex items-center gap-1" title={`${fouls} faltas no ${match.period}º tempo`}>
+            {Array.from({ length: FUTSAL_FOUL_LIMIT }, (_, i) => (
+              <span
+                key={i}
+                className={cn(
+                  'size-2 rounded-full',
+                  i < fouls ? (fouls >= FUTSAL_FOUL_LIMIT ? 'bg-red-500' : 'bg-yellow-400') : 'bg-gray-700',
+                )}
+              />
+            ))}
+          </div>
+          {isDirectFreeKick(fouls) && <span className="text-[10px] font-black uppercase text-red-400">6ª+ Tiro livre</span>}
+        </div>
+      )}
     </div>
   );
 }

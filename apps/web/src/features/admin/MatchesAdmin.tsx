@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { updateDoc } from 'firebase/firestore';
-import { Bot, CalendarRange, Gamepad2, Monitor } from 'lucide-react';
+import { Bot, CalendarRange, Gamepad2, Monitor, Tv } from 'lucide-react';
 import { STAGE_LABEL, type MatchStatus } from '@copa/shared';
 import { useTournament } from '@/features/tournament/TournamentProvider';
 import { useAuth } from '@/features/auth/AuthProvider';
@@ -46,7 +46,16 @@ export function MatchesAdmin() {
         title="Jogos"
         subtitle="Abra o modo mesário para registrar os lances na beira do campo"
         icon={<CalendarRange />}
-        actions={<Link to="/telao" target="_blank"><Button variant="secondary" icon={<Monitor className="size-4" />}>Telão</Button></Link>}
+        actions={
+          <div className="flex gap-2">
+            <Link to="/overlay" target="_blank">
+              <Button variant="secondary" icon={<Tv className="size-4" />}>Overlay OBS</Button>
+            </Link>
+            <Link to="/telao" target="_blank">
+              <Button variant="secondary" icon={<Monitor className="size-4" />}>Telão</Button>
+            </Link>
+          </div>
+        }
       />
       <div className="flex flex-col gap-2">
         {matches.map((m) => (

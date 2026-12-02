@@ -14,7 +14,7 @@ export function resolveBracket(teams: (TeamSnapshot & { group: string | null })[
   const assignments: SlotAssignment[] = [];
 
   for (const match of matches) {
-    if (!match.feedsFrom) continue;
+    if (!match.feedsFrom || match.status !== 'scheduled') continue;
     for (const side of ['home', 'away'] as const) {
       const label = match.feedsFrom[side];
       const resolved = resolveLabel(label, standings, matches, byCode);

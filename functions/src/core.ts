@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, type DocumentSnapshot, type QuerySnapshot, type WriteBatch } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
@@ -113,7 +114,8 @@ export async function notifyTopic(topic: string, title: string, body: string, li
 
 export function randomToken(length = 24) {
   const alphabet = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = randomBytes(length);
   let out = '';
-  for (let i = 0; i < length; i += 1) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  for (let i = 0; i < length; i += 1) out += alphabet[bytes[i]! % alphabet.length];
   return out;
 }
