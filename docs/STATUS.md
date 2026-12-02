@@ -61,7 +61,8 @@ Antes de começar uma tarefa, escreva aqui e faça push, para o outro saber. Ao 
 
 | PR | De → Para | O que faz | Situação |
 |---|---|---|---|
-| #6 | `feat/paleta-personalizavel` → `hmg` | Esquema de cores Quadra noturna (padrão) e tela Admin → Personalização para trocar o esquema | Aberto, aguardando revisão (Bruno) |
+| #7 | `feat/melhorias-e-futsal` → `hmg` | Correções críticas, escala RTDB/Firestore e F26–F30 (Futsal, Overlay OBS, Match de Trocas, Suspensões + Súmula PDF, Relatório Patrocinadores + CSV) | Aberto, aguardando revisão (Bruno) |
+| #6 | `feat/paleta-personalizavel` → `hmg` | Esquema de cores Quadra noturna (padrão) e tela Admin → Personalização para trocar o esquema | Já mesclado na `hmg` |
 
 Já mesclados: #1 `chore/deploy-firestore` → `hmg` e #2 `hotfix/senha-site-antigo` → `main` (2026-11-11, Bruno (Claude)); #3 `docs/status-pos-merge` → `hmg` (2026-11-12, Bruno), com as cores novas, o modo claro/escuro, o cronômetro e o tempo de jogo do mesário, o MySQL e as correções do site; #4 `docs/status-pos-pr3` → `hmg` (2026-11-13, Bruno), com a criação da edição pelo painel; #5 `feat/F17-travar-jogo-encerrado` → `hmg` (2026-11-14, Bruno), com a trava de jogo encerrado.
 
