@@ -9,9 +9,9 @@ Aplicação web oficial da **Copa Kaleo** com acompanhamento e transmissão ao v
 - **Firebase Hosting** & **GitHub Actions** (CI/CD)
 
 ## Estrutura
-- public/index.html — Página principal com integração em tempo real ao Firebase
-- public/img/ — Identidade visual e ativos da competição
-- irebase.json / .firebaserc — Configuração de hospedagem Firebase
+- `public/index.html` — Página principal com integração em tempo real ao Firebase
+- `public/img/` — Identidade visual e ativos da competição
+- `firebase.json` / `.firebaserc` — Configuração de hospedagem Firebase
 
 ## Deploy
 O projeto utiliza deploy contínuo configurado via Firebase Hosting.
